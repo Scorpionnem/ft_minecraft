@@ -11,21 +11,28 @@
 # include <functional>
 # include <algorithm>
 # include <memory>
+# include <set>
+
 # include "colors.hpp"
 # include "math/math.hpp"
-# include "../../../../../inc/game/world/generation/Biomes/ABiomeType.hpp"
+# include "game/world/generation/Biomes/ABiomeType.hpp"
+# include "game/world/generation/noise/Perlin2D.hpp"
+# include "game/world/generation/noise/White.hpp"
 
 namespace Noise {
 class Worley2D {
 public:
-	Worley2D() : _seed(666777), _zoom(1.25), _sharpness(5), _k(2) {};
+	Worley2D(const int seed = 666777) : _seed(seed), _zoom(1.25), _sharpness(5), _k(2), _temperature (seed + 6104.781),
+		_humidity (seed + 147.22) {
+
+	};
 	~Worley2D() = default;
 
 	// double sample(const vec2d& pos) const;
 	// BiomeT	sample(const vec2d& pos) const;
-	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>	sampleBiomes(const vec2d& pos) const;
+	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>	sampleBiomes(const vec2d& pos);
 
-	void	printTerm(const vec2d& size);
+	void	printTerm(const vec2d& size, const std::string& type = "map");
 
 private:
 
@@ -34,9 +41,7 @@ private:
 	double	_fbm(const vec2d& p, double seed) const;
 	vec2d	_warp(const vec2d& p) const;
 
-	double	rand1dTo1d(const double value, const double mutator = 0.546) const {
-		return (frac(sin(value + mutator) * 148.5453));
-	}
+	std::shared_ptr<ABiomeType> _getBiomeType(const vec2i32& pos);
 
 	const std::array<vec2i, 9> _neighborOffsets = {
 		vec2i(-1, -1),
@@ -54,10 +59,15 @@ private:
 	double _warpFreq     = 0.5;  // how fast the warp varies, in cells
 	int    _warpOctaves  = 4;
 
+	static std::unordered_map<vec2i32, std::shared_ptr<ABiomeType>>	_biomeMap;
+	static std::unordered_map<std::string, std::function<std::shared_ptr<ABiomeType>(void)>> _isValid;
 	u32		_seed;
 	float	_zoom;
 	float	_sharpness;
 	short	_k;
+
+	Noise::Perlin2D _temperature;
+	Noise::Perlin2D _humidity;
 };
 };
 

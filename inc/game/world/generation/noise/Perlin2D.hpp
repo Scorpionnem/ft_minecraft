@@ -10,6 +10,7 @@ class	Perlin2D
 {
 	public:
 		Perlin2D() {}
+		Perlin2D(const u32 seed) { init(seed); }
 		~Perlin2D() {}
 
 		void	init(u32 seed)

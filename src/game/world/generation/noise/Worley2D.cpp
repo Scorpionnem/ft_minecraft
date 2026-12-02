@@ -7,21 +7,31 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
-std::array<std::shared_ptr<ABiomeType>, 4> biomeList = {
+std::unordered_map<vec2i32, std::shared_ptr<ABiomeType>>	Noise::Worley2D::_biomeMap;
+
+
+std::array<std::shared_ptr<ABiomeType>, 9> biomeList = {
+	std::make_shared<Plains>(),
 	std::make_shared<Forest>(),
+	std::make_shared<Jungle>(),
 	std::make_shared<Desert>(),
-	std::make_shared<Lava>(),
+	std::make_shared<Mesa>(),
+	std::make_shared<Mountain>(),
 	std::make_shared<Ocean>(),
+	std::make_shared<DeepOcean>(),
+	std::make_shared<Taiga>(),
 };
 
 
 /* ==================== METHODS ==================== */
 
-
-std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sampleBiomes(const vec2d& pos) const {
+// [(Forest, 0.5), (Desert, 0.2), ...] _k times
+std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sampleBiomes(const vec2d& pos) {
 	const vec2d newPos = _warp(pos / _zoom);
 	const vec2i32 cellPos = floor(newPos);
 	std::unordered_map<std::shared_ptr<ABiomeType>, double> biomes_map;
@@ -29,13 +39,12 @@ std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sam
 	double sumWeights = 0.;
 
 	for (const vec2i32& neighborOffset : _neighborOffsets) {
-		const vec2d cPos = _cellPoint(vec2i32(cellPos.x() + neighborOffset.x(), cellPos.y() + neighborOffset.y()));
+		const vec2i32 neighborPos = cellPos + neighborOffset;
+		const vec2d cPos = _cellPoint(vec2i32(neighborPos));
 		const double dist = vec2d::dot(newPos - cPos, newPos - cPos);
-		const u64 randomValue = rand1dTo1d(cPos.y() * cPos.x(), _seed / 25.95301) * 1000;
-		const auto closeBiome = biomeList[randomValue % biomeList.size()];
-		if (biomes_map.find(closeBiome) == biomes_map.end() || biomes_map[closeBiome] > dist)
+		const auto closeBiome = _getBiomeType(neighborPos);
+		if (closeBiome && (biomes_map.find(closeBiome) == biomes_map.end() || biomes_map[closeBiome] > dist))
 			biomes_map[closeBiome] = dist;
-		// biomes.push_back({closeBiome, dist});
 	}
 
 	for (const auto& [b, dist] : biomes_map)
@@ -54,41 +63,58 @@ std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sam
 	return biomes;
 }
 
-void	Noise::Worley2D::printTerm(const vec2d& size) {
-	_zoom = 7.25;
+void	Noise::Worley2D::printTerm(const vec2d& size, const std::string& type) {
+	_seed = 42;
+	_zoom = 0.25; // the bigger the more zoomed in
 	_sharpness = 5.;
-	_k = 4;
+	_k = 3;
 	_warpStrength = .9;
 	_warpFreq = .8;
 	_warpOctaves = 4;
 	std::string str;
 	const std::function<vec3i(vec2d)> getColor = [&](const vec2d &pos) -> vec3i {
+		// if (std::fmod(pos.x() , 1.) < 0.00001 || std::fmod(pos.y() , 1.) < 0.00001 )
+			// return vec3i(255, 0, 0);
+		if (!type.compare("temperature"))
+			return vec3i(std::abs(_temperature.sample_fbm(pos, 0.1 / _zoom, 3)) * 255);
+		if (!type.compare("humidity"))
+			return vec3i(std::abs(_humidity.sample_fbm(pos, 0.1 / _zoom, 3)) * 255);
 		auto biomes = sampleBiomes(pos);
 		vec3d total = 0;
-		for (const auto& [b, percentage] : biomes) {
-				total += b->getTermColor() * percentage;
-		}
+		for (const auto& [b, percentage] : biomes)
+			total += b->getTermColor() * percentage;
 		return (total);
 	};
 
-	for (double y = 0; y < size.y(); y += 0.2) {
-		for (double x = 0; x < size.x(); x += 0.1) {
+	for (double y = 0; y < size.y(); y += 0.0625) { // 2/32
+		for (double x = 0; x < size.x(); x += 0.03125) { // 1/32
 			vec3i color = getColor({x, y});
 			str += RGB_BG + RGB_CODE_VEC(color);
-			color = getColor({x, y + 0.1});
+			color = getColor({x, y + 0.03125});
 			str += RGB_FG + RGB_CODE_VEC(color) + DBLOCK;
 		}
 		str += RESET "\n";
 	}
 	// str = "\033[" + std::to_string(size.y()) + "A\033[H" + str;
-	std::cout << str << RESET;
+	PRINT str << RESET;
+	for (auto& biome: biomeList)
+		PRINT biome->getName() << ": [" RESET << (RGB_BG + RGB_CODE_VEC(vec3u8(biome->getTermColor()))) << " " RESET "]; ";
+	PRINT "" ENDL;
 }
 
 
 /* ==================== PRIVATE METHODS ==================== */
 
 
-// smooth 2D value noise in [0,1], built on rand1dTo1d
+vec2d Noise::Worley2D::_cellPoint(const vec2i32& cellPos) const {
+	double key = Noise::rand1dTo1d(cellPos.y() * cellPos.x(), _seed / 45.5145);
+	vec2d test = vec2d(
+		cellPos.x() + Noise::rand1dTo1d(key, 78.233 * _seed),
+		cellPos.y() + Noise::rand1dTo1d(cellPos.x() / key + _seed, key * 11.135 * _seed));
+	return (test);
+}
+
+// smooth 2D value noise in [0,1]
 double Noise::Worley2D::_valueNoise(const vec2d& p, double seed) const {
 	const double ix = std::floor(p.x());
 	const double iy = std::floor(p.y());
@@ -100,7 +126,7 @@ double Noise::Worley2D::_valueNoise(const vec2d& p, double seed) const {
 	fy = fy * fy * (3. - 2. * fy);
 
 	auto corner = [&](double cx, double cy) {
-		return rand1dTo1d(cx * 127.1 + cy * 311.7, seed);
+		return Noise::rand1dTo1d(cx * 127.1 + cy * 311.7, seed);
 	};
 
 	const double a = corner(ix,      iy);
@@ -138,10 +164,20 @@ vec2d Noise::Worley2D::_warp(const vec2d& p) const {
 				 p.y() + (wy * 2. - 1.) * _warpStrength);
 }
 
-vec2d Noise::Worley2D::_cellPoint(const vec2i32& cellPos) const {
-	double key = rand1dTo1d(cellPos.y() * cellPos.x(), _seed / 45.5145);
-	vec2d test = vec2d(
-		cellPos.x() + rand1dTo1d(key, 78.233 * _seed),
-		cellPos.y() + rand1dTo1d(cellPos.x() / key + _seed, key * 11.135 * _seed));
-	return (test);
+std::shared_ptr<ABiomeType> Noise::Worley2D::_getBiomeType(const vec2i32& pos) {
+	if (_biomeMap.find(pos) != _biomeMap.end()) return _biomeMap[pos];
+
+	double temp = _temperature.sample_turbulence_fbm(pos, 0.1 / _zoom, 3);
+	double hum = _humidity.sample_turbulence_fbm(pos, 0.1 / _zoom, 3);
+
+	std::vector<std::shared_ptr<ABiomeType>> possibleBiomes;
+	for (auto& biome: biomeList)
+		if (biome->isValid(temp, hum))
+			possibleBiomes.push_back(biome);
+
+	// const u64 randomValue = Noise::rand1dTo1d(pos.y() * pos.x(), _seed / 25.95301) * 1000;
+	// _biomeMap[pos] = biomeList[randomValue % biomeList.size()];
+	u32 randomValue = Noise::rand1dTo1d(_seed, hum * temp) * possibleBiomes.size();
+	_biomeMap[pos] = possibleBiomes[randomValue];
+	return _biomeMap[pos];
 }

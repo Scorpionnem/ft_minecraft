@@ -1,7 +1,7 @@
 NAME :=	ft_minecraft
 
 CXX := c++
-CXXFLAGS :=	-g -MP -MMD -std=c++20 -Wall -Wextra -Werror -O3 # -fsanitize=address -fno-omit-frame-pointer
+CXXFLAGS :=	-g -MP -MMD -std=c++20 -Wall -Wextra -Werror #-O3 # -fsanitize=address -fno-omit-frame-pointer
 
 LIB_DIR :=	lib/
 LIBMBL_PATH := $(LIB_DIR)mbl/
@@ -85,6 +85,7 @@ sdl_mixer:
     else \
        echo "\033[0;92mSDL_mixer Found, no need to pull\033[0;39m"; \
 	fi
+
 .PHONY: all clean fclean re sdl_mixer
 
 -include $(DEPS)

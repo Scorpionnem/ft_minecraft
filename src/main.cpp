@@ -12,7 +12,10 @@ int	main(int ac, char **av)
 		(void)ac, (void)av;
 		Noise::Worley2D noise;
 
-		noise.printTerm({23., 15.});
+		// noise.printTerm({19.35, 12.15});
+		// noise.printTerm({9.35, 5.15});
+		// noise.printTerm({9.35, 5.15}, "humidity");
+		noise.printTerm({7.35, 4.3});
 		// noise.printTerm({63., 39.});
 
 		// if (ac == 1 || (ac >= 2 && std::string(av[1]) == "client"))
