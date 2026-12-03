@@ -21,6 +21,12 @@
 
 # define SMALLEST_PERCENTAGE_BIOME_ACCEPTANCE .00 // TODO : move this to global settings file
 
+struct Borders {
+	double rOcean = -1.;
+	double rOther = std::numeric_limits<double>::infinity();
+	std::shared_ptr<ABiomeType> nearestOther;
+};
+
 namespace Noise {
 class Worley2D {
 public:
@@ -34,13 +40,7 @@ public:
 
 	void	printTerm(const vec2d& size, const std::string& type = "map");
 
-	static double smoothstep(double e0, double e1, double x) {
-		const double t = std::clamp((x - e0) / (e1 - e0), 0., 1.);
-		return t * t * (3. - 2. * t);
-	}
-
 private:
-
 	vec2d	_cellPoint(const vec2i32& cellPos) const;
 	double	_valueNoise(const vec2d& p, double seed) const;
 	double	_fbm(const vec2d& p, double seed) const;
@@ -48,8 +48,20 @@ private:
 
 	std::shared_ptr<ABiomeType> _getBiomeType(const vec2i32& pos);
 	void						_transformToPercentage(std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& biomes);
-	// 0 = on an ocean border, 1 = deep inside the ocean
-	double						_oceanDepth(const std::unordered_map<std::shared_ptr<ABiomeType>, double>& biomesMap) const;
+	void						_handleOceans(const double& depth,
+									std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& possibleBiomesList) const;
+	Borders						_bordersAux(const std::unordered_map<std::shared_ptr<ABiomeType>, double>& biomesMap) const;
+	double						_oceanDepth(const Borders& borders)	const; // 0:on an ocean border, 1:deep inside the ocean
+	double						_beachFactor(const Borders& borders)	const;
+	void						_applyBeaches(std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& biomes,
+									double beach, const std::shared_ptr<ABiomeType>& nearestLand) const;
+
+	std::array<std::shared_ptr<ABiomeType>, 4> _beaches = {
+		nullptr,                          // BeachKind::None
+		std::make_shared<SandBeach>(),
+		std::make_shared<RedSandBeach>(),
+		std::make_shared<GravelBeach>(),
+	};
 
 	const std::array<vec2i, 9> _neighborOffsets = {
 		vec2i(-1, -1),
@@ -74,9 +86,10 @@ private:
 	float	_sharpness; // The lower the blurriest
 	short	_k;
 
-	double _deepStart = 0.0;  // border distance (in cells) where DeepOcean starts to appear
-	double _deepEnd   = 1.0;  // border distance where it's fully DeepOcean
-	std::shared_ptr<ABiomeType> _deepOcean = std::make_shared<DeepOcean>();
+	double _deepStart = 0.12;  // border distance (in cells) where DeepOcean starts to appear
+	double _deepEnd   = 0.5;  // border distance where it's fully DeepOcean
+	double _beachLandWidth  = 0.19;  // beach extent on the land side (in cells)
+	double _beachWaterWidth = 0.19;  // beach extent on the ocean side
 
 	Noise::Perlin2D _temperature;
 	Noise::Perlin2D _humidity;

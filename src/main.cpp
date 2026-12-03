@@ -13,7 +13,7 @@ int	main(int ac, char **av)
 		Noise::Worley2D noise;
 
 		// noise.printTerm({19.35, 12.15});
-		noise.printTerm({9.35, 5.15});
+		noise.printTerm({8.35, 5.15});
 		// noise.printTerm({9.35, 5.15}, "temperature");
 		// noise.printTerm({9.35, 5.15}, "humidity");
 		// noise.printTerm({7.35, 4.3});

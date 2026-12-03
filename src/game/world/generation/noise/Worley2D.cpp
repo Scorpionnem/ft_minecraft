@@ -25,15 +25,18 @@ std::array<std::shared_ptr<ABiomeType>, 9> biomeList = {
 	std::make_shared<Ocean>(),
 	std::make_shared<DeepOcean>(),
 	std::make_shared<Taiga>(),
+	// std::make_shared<SandBeach>(),
+	// std::make_shared<RedSandBeach>(),
+	// std::make_shared<GravelBeach>(),
 };
 
 
 /* ==================== METHODS ==================== */
 
-// [(Forest, 0.5), (Desert, 0.2), ...] _k times (or less, or +1)
+// [(Forest, 0.5), (Desert, 0.2), ...] _k times (or less, or up to +3 with beaches and oceans (rare in big res))
 std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sampleBiomes(const vec2d& pos) {
 	std::unordered_map<std::shared_ptr<ABiomeType>, double> biomesMap; // to avoid duplicates
-	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> biomesList; // to then sort them by distance
+	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> possibleBiomesList; // to then sort them by distance
 
 	const vec2d newPos = _warp(pos / _zoom);
 	const vec2i32 cellPos = floor(newPos);
@@ -47,30 +50,21 @@ std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sam
 			biomesMap[closeBiome] = dist;
 	}
 
-	const double depth = _oceanDepth(biomesMap);
-
 	for (const auto& [b, dist] : biomesMap)
-		biomesList.push_back({b, dist});
-	_transformToPercentage(biomesList);
+		possibleBiomesList.push_back({b, dist});
+	_transformToPercentage(possibleBiomesList);
 
-	// split the ocean's share between Ocean and DeepOcean
-	if (depth > 0.) {
-		auto it = std::find_if(biomesList.begin(), biomesList.end(),
-			[](const auto& p) { return p.first->getName() == "Ocean"; });
-		if (it != biomesList.end()) {
-			const double deepShare = it->second * depth;
-			it->second -= deepShare;
-			if (deepShare > 0.)
-				biomesList.push_back({_deepOcean, deepShare});
-		}
-	}
-	return biomesList;
+	const Borders borders = _bordersAux(biomesMap);
+	const double depth = _oceanDepth(borders);
+	_handleOceans(depth, possibleBiomesList); // split the ocean's share between Ocean and DeepOcean
+	_applyBeaches(possibleBiomesList, _beachFactor(borders), borders.nearestOther);	// split the coast's share between Ocean, Land and Beach
+	return possibleBiomesList;
 }
 
 void	Noise::Worley2D::printTerm(const vec2d& size, const std::string& type) {
 	_seed = 45;
-	_zoom = 0.75; // the bigger the more zoomed in
-	_sharpness = 32.; // The lower the blurriest
+	_zoom = 2.25; // the bigger the more zoomed in
+	_sharpness = 3.; // The lower the blurriest
 	_k = 9;
 	_warpStrength = .9;
 	_warpFreq = .8;
@@ -217,16 +211,77 @@ void Noise::Worley2D::_transformToPercentage(std::vector<std::pair<std::shared_p
 		percentage += erasedPercentages;
 }
 
-double Noise::Worley2D::_oceanDepth(const std::unordered_map<std::shared_ptr<ABiomeType>, double>& biomesMap) const {
-	double rOcean = -1.;
-	double rOther = std::numeric_limits<double>::infinity();
+void Noise::Worley2D::_handleOceans(const double& depth, std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& possibleBiomesList) const {
+	if (depth <= 0.) return;
+	auto it = std::find_if(possibleBiomesList.begin(), possibleBiomesList.end(),
+		[](const auto& p) { return p.first->isWater(); });
+	if (it != possibleBiomesList.end()) {
+		const double deepShare = it->second * depth;
+		it->second -= deepShare;
+		if (deepShare > 0.)
+			possibleBiomesList.push_back({biomeList[7], deepShare});
+	}
+}
 
+static double smoothstep(double e0, double e1, double x) {
+	const double t = std::clamp((x - e0) / (e1 - e0), 0., 1.);
+	return t * t * (3. - 2. * t);
+}
+
+
+Borders Noise::Worley2D::_bordersAux(const std::unordered_map<std::shared_ptr<ABiomeType>, double>& biomesMap) const {
+	Borders res;
 	for (const auto& [b, dist] : biomesMap) {
 		const double r = std::sqrt(dist);
-		if (b->getName() == "Ocean") rOcean = r;
-		else rOther = std::min(rOther, r);
+		if (b->isWater()) res.rOcean = r;
+		else if (r < res.rOther) { res.rOther = r; res.nearestOther = b; }
 	}
-	if (rOcean < 0.) return 0.;                          // no ocean nearby
-	if (std::isinf(rOther)) return 1.;                   // nothing but ocean around
-	return smoothstep(_deepStart, _deepEnd, (rOther - rOcean) * 0.5);
+	return res;
+}
+
+// Pass the result of _bordersAux to this function
+double Noise::Worley2D::_oceanDepth(const Borders& borders) const {
+	if (borders.rOcean < 0.) return 0.;                          // no ocean nearby
+	if (std::isinf(borders.rOther)) return 1.;                   // nothing but ocean around
+	return smoothstep(_deepStart, _deepEnd, (borders.rOther - borders.rOcean) * 0.5);
+}
+
+// 1 = exactly on an ocean/land border, 0 = far from any
+// Pass the result of _bordersAux to this function
+double Noise::Worley2D::_beachFactor(const Borders& borders) const {
+	if (borders.rOcean < 0. || std::isinf(borders.rOther)) return 0.;   // need both an ocean and a land biome nearby
+	const double s = (borders.rOcean - borders.rOther) * 0.5;           // >0 land side, <0 ocean side
+	return s >= 0.
+		? 1. - smoothstep(0., _beachLandWidth,  s)
+		: 1. - smoothstep(0., _beachWaterWidth, -s);
+}
+
+void Noise::Worley2D::_applyBeaches(std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& biomes,
+									double beach, const std::shared_ptr<ABiomeType>& nearestLand) const {
+	if (beach <= 0.) return;
+
+	std::array<double, 4> share{};   // land percentage per beach kind
+	double landTotal = 0.;
+	for (const auto& [b, p] : biomes) {
+		if (b->isWater()) continue;
+		share[static_cast<size_t>(b->beachKind())] += p;
+		landTotal += p;
+	}
+	if (landTotal <= 0.) {           // land biomes were cut from the list: use the nearest one
+		if (!nearestLand) return;
+		share[static_cast<size_t>(nearestLand->beachKind())] = 1.;
+		landTotal = 1.;
+	}
+
+	const double beachable = share[1] + share[2] + share[3];   // everything except None
+	if (beachable <= 0.) return;
+
+	// land biomes without a beach (None) reduce the beach strength instead of turning into sand
+	const double effective = beach * beachable / landTotal;
+
+	for (auto& [b, p] : biomes)
+		p *= (1. - effective);
+	for (size_t k = 1; k < _beaches.size(); ++k)
+		if (share[k] > 0.)
+			biomes.push_back({_beaches[k], effective * share[k] / beachable});
 }
