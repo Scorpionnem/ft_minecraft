@@ -111,7 +111,7 @@ public:
 
 	vec3d	getTermColor() override { return vec3d{218, 242, 245}; }
 	bool	isValid(const double& temperature, const double& humidity)	override
-		{ (void)humidity; return temperature < 0.125; }
+		{ (void)humidity; return temperature < 0.095; }
 };
 
 #endif //MINECRAFT_ABIOMETYPE_HPP

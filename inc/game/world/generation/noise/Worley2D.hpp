@@ -19,6 +19,8 @@
 # include "game/world/generation/noise/Perlin2D.hpp"
 # include "game/world/generation/noise/White.hpp"
 
+# define SMALLEST_PERCENTAGE_BIOME_ACCEPTANCE .00 // TODO : move this to global settings file
+
 namespace Noise {
 class Worley2D {
 public:
@@ -28,11 +30,14 @@ public:
 	};
 	~Worley2D() = default;
 
-	// double sample(const vec2d& pos) const;
-	// BiomeT	sample(const vec2d& pos) const;
 	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>	sampleBiomes(const vec2d& pos);
 
 	void	printTerm(const vec2d& size, const std::string& type = "map");
+
+	static double smoothstep(double e0, double e1, double x) {
+		const double t = std::clamp((x - e0) / (e1 - e0), 0., 1.);
+		return t * t * (3. - 2. * t);
+	}
 
 private:
 
@@ -42,6 +47,9 @@ private:
 	vec2d	_warp(const vec2d& p) const;
 
 	std::shared_ptr<ABiomeType> _getBiomeType(const vec2i32& pos);
+	void						_transformToPercentage(std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& biomes);
+	// 0 = on an ocean border, 1 = deep inside the ocean
+	double						_oceanDepth(const std::unordered_map<std::shared_ptr<ABiomeType>, double>& biomesMap) const;
 
 	const std::array<vec2i, 9> _neighborOffsets = {
 		vec2i(-1, -1),
@@ -62,9 +70,13 @@ private:
 	static std::unordered_map<vec2i32, std::shared_ptr<ABiomeType>>	_biomeMap;
 	static std::unordered_map<std::string, std::function<std::shared_ptr<ABiomeType>(void)>> _isValid;
 	u32		_seed;
-	float	_zoom;
-	float	_sharpness;
+	float	_zoom; // the bigger the more zoomed in
+	float	_sharpness; // The lower the blurriest
 	short	_k;
+
+	double _deepStart = 0.0;  // border distance (in cells) where DeepOcean starts to appear
+	double _deepEnd   = 1.0;  // border distance where it's fully DeepOcean
+	std::shared_ptr<ABiomeType> _deepOcean = std::make_shared<DeepOcean>();
 
 	Noise::Perlin2D _temperature;
 	Noise::Perlin2D _humidity;

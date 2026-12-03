@@ -30,44 +30,48 @@ std::array<std::shared_ptr<ABiomeType>, 9> biomeList = {
 
 /* ==================== METHODS ==================== */
 
-// [(Forest, 0.5), (Desert, 0.2), ...] _k times
+// [(Forest, 0.5), (Desert, 0.2), ...] _k times (or less, or +1)
 std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sampleBiomes(const vec2d& pos) {
+	std::unordered_map<std::shared_ptr<ABiomeType>, double> biomesMap; // to avoid duplicates
+	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> biomesList; // to then sort them by distance
+
 	const vec2d newPos = _warp(pos / _zoom);
 	const vec2i32 cellPos = floor(newPos);
-	std::unordered_map<std::shared_ptr<ABiomeType>, double> biomes_map;
-	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> biomes;
-	double sumWeights = 0.;
 
 	for (const vec2i32& neighborOffset : _neighborOffsets) {
-		const vec2i32 neighborPos = cellPos + neighborOffset;
-		const vec2d cPos = _cellPoint(vec2i32(neighborPos));
-		const double dist = vec2d::dot(newPos - cPos, newPos - cPos);
-		const auto closeBiome = _getBiomeType(neighborPos);
-		if (closeBiome && (biomes_map.find(closeBiome) == biomes_map.end() || biomes_map[closeBiome] > dist))
-			biomes_map[closeBiome] = dist;
+		const vec2i32	neighborPos	= cellPos + neighborOffset;
+		const vec2d		cPos		= _cellPoint(vec2i32(neighborPos));
+		const double	dist		= vec2d::dot(newPos - cPos, newPos - cPos);
+		const auto		closeBiome	= _getBiomeType(neighborPos);
+		if (closeBiome && (biomesMap.find(closeBiome) == biomesMap.end() || biomesMap[closeBiome] > dist))
+			biomesMap[closeBiome] = dist;
 	}
 
-	for (const auto& [b, dist] : biomes_map)
-		biomes.push_back({b, dist});
-	std::sort(biomes.begin(), biomes.end(), [](const auto& a, const auto& b) { return (a.second < b.second); });
-	if (_k < (short)biomes.size())
-		biomes.erase(biomes.begin() + _k, biomes.end());
-	for (auto& [b, dist] : biomes) {
-		double weight = (dist < 1e-9) ? 1. : 1. / std::pow(dist, _sharpness);
-		dist = weight;
-		sumWeights += weight;
-	}
+	const double depth = _oceanDepth(biomesMap);
 
-	for (auto& [b, percentage] : biomes)
-		percentage /= sumWeights;
-	return biomes;
+	for (const auto& [b, dist] : biomesMap)
+		biomesList.push_back({b, dist});
+	_transformToPercentage(biomesList);
+
+	// split the ocean's share between Ocean and DeepOcean
+	if (depth > 0.) {
+		auto it = std::find_if(biomesList.begin(), biomesList.end(),
+			[](const auto& p) { return p.first->getName() == "Ocean"; });
+		if (it != biomesList.end()) {
+			const double deepShare = it->second * depth;
+			it->second -= deepShare;
+			if (deepShare > 0.)
+				biomesList.push_back({_deepOcean, deepShare});
+		}
+	}
+	return biomesList;
 }
 
 void	Noise::Worley2D::printTerm(const vec2d& size, const std::string& type) {
-	_seed = 42;
-	_zoom = 0.25; // the bigger the more zoomed in
-	_sharpness = 5.;
-	_k = 3;
+	_seed = 45;
+	_zoom = 0.75; // the bigger the more zoomed in
+	_sharpness = 32.; // The lower the blurriest
+	_k = 9;
 	_warpStrength = .9;
 	_warpFreq = .8;
 	_warpOctaves = 4;
@@ -76,13 +80,16 @@ void	Noise::Worley2D::printTerm(const vec2d& size, const std::string& type) {
 		// if (std::fmod(pos.x() , 1.) < 0.00001 || std::fmod(pos.y() , 1.) < 0.00001 )
 			// return vec3i(255, 0, 0);
 		if (!type.compare("temperature"))
-			return vec3i(std::abs(_temperature.sample_fbm(pos, 0.1 / _zoom, 3)) * 255);
+			return vec3i(std::abs(_temperature.sample_fbm(pos, 0.04 / _zoom, 3)) * 255);
 		if (!type.compare("humidity"))
-			return vec3i(std::abs(_humidity.sample_fbm(pos, 0.1 / _zoom, 3)) * 255);
+			return vec3i(std::abs(_humidity.sample_fbm(pos, 0.04 / _zoom, 3)) * 255);
 		auto biomes = sampleBiomes(pos);
 		vec3d total = 0;
-		for (const auto& [b, percentage] : biomes)
+		for (const auto& [b, percentage] : biomes) {
+			// PRINT b->getName() << ", " << percentage ENDL;
 			total += b->getTermColor() * percentage;
+		}
+		// PRINT "" ENDL;
 		return (total);
 	};
 
@@ -167,8 +174,8 @@ vec2d Noise::Worley2D::_warp(const vec2d& p) const {
 std::shared_ptr<ABiomeType> Noise::Worley2D::_getBiomeType(const vec2i32& pos) {
 	if (_biomeMap.find(pos) != _biomeMap.end()) return _biomeMap[pos];
 
-	double temp = _temperature.sample_turbulence_fbm(pos, 0.1 / _zoom, 3);
-	double hum = _humidity.sample_turbulence_fbm(pos, 0.1 / _zoom, 3);
+	double temp	= _temperature.sample_turbulence_fbm(pos, 0.04 / _zoom, 3);
+	double hum	= _humidity.sample_turbulence_fbm(pos, 0.04 / _zoom, 3);
 
 	std::vector<std::shared_ptr<ABiomeType>> possibleBiomes;
 	for (auto& biome: biomeList)
@@ -177,7 +184,49 @@ std::shared_ptr<ABiomeType> Noise::Worley2D::_getBiomeType(const vec2i32& pos) {
 
 	// const u64 randomValue = Noise::rand1dTo1d(pos.y() * pos.x(), _seed / 25.95301) * 1000;
 	// _biomeMap[pos] = biomeList[randomValue % biomeList.size()];
-	u32 randomValue = Noise::rand1dTo1d(_seed, hum * temp) * possibleBiomes.size();
-	_biomeMap[pos] = possibleBiomes[randomValue];
+	u32 randomValue	= Noise::rand1dTo1d(_seed, hum * temp) * possibleBiomes.size();
+	_biomeMap[pos]	= possibleBiomes[randomValue];
 	return _biomeMap[pos];
+}
+
+void Noise::Worley2D::_transformToPercentage(std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& biomes) {
+	double sumWeights = 0.;
+
+	std::sort(biomes.begin(), biomes.end(), [](const auto& a, const auto& b) { return (a.second < b.second); });
+	if (_k < (short)biomes.size())
+		biomes.erase(biomes.begin() + _k, biomes.end());
+	for (auto& [b, dist] : biomes) { // get the weights of each close biome
+		double weight = (dist < 1e-9) ? 1. : 1. / std::pow(dist, _sharpness);
+		dist = weight;
+		sumWeights += weight;
+	}
+
+	double erasedPercentages = 0;
+	std::erase_if(biomes, [&](auto& pair) { // transforms to percentage and erases below threshold
+		double& percentage = pair.second;
+		percentage /= sumWeights;
+		if (percentage < SMALLEST_PERCENTAGE_BIOME_ACCEPTANCE) {
+			erasedPercentages += percentage;
+			return true;
+		}
+		return false;
+	});
+
+	erasedPercentages /= biomes.size();
+	for (auto& [b, percentage]: biomes) // redistributes erased percentages between remaining biomes
+		percentage += erasedPercentages;
+}
+
+double Noise::Worley2D::_oceanDepth(const std::unordered_map<std::shared_ptr<ABiomeType>, double>& biomesMap) const {
+	double rOcean = -1.;
+	double rOther = std::numeric_limits<double>::infinity();
+
+	for (const auto& [b, dist] : biomesMap) {
+		const double r = std::sqrt(dist);
+		if (b->getName() == "Ocean") rOcean = r;
+		else rOther = std::min(rOther, r);
+	}
+	if (rOcean < 0.) return 0.;                          // no ocean nearby
+	if (std::isinf(rOther)) return 1.;                   // nothing but ocean around
+	return smoothstep(_deepStart, _deepEnd, (rOther - rOcean) * 0.5);
 }

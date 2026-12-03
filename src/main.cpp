@@ -13,10 +13,10 @@ int	main(int ac, char **av)
 		Noise::Worley2D noise;
 
 		// noise.printTerm({19.35, 12.15});
-		// noise.printTerm({9.35, 5.15});
+		noise.printTerm({9.35, 5.15});
+		// noise.printTerm({9.35, 5.15}, "temperature");
 		// noise.printTerm({9.35, 5.15}, "humidity");
-		noise.printTerm({7.35, 4.3});
-		// noise.printTerm({63., 39.});
+		// noise.printTerm({7.35, 4.3});
 
 		// if (ac == 1 || (ac >= 2 && std::string(av[1]) == "client"))
 		// {
