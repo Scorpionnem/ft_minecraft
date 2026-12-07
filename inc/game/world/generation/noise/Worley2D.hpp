@@ -5,13 +5,10 @@
 #ifndef MINECRAFT_WORLEY2D_HPP
 # define MINECRAFT_WORLEY2D_HPP
 
-# include <bit>      // std::rotl (C++20)
-# include <cstdint>
 # include <array>
 # include <functional>
 # include <algorithm>
 # include <memory>
-# include <set>
 
 # include "colors.hpp"
 # include "math/math.hpp"

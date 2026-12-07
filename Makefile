@@ -1,7 +1,7 @@
 NAME :=	ft_minecraft
 
 CXX := c++
-CXXFLAGS :=	-g -MP -MMD -std=c++20 -Wall -Wextra -Werror #-O3 # -fsanitize=address -fno-omit-frame-pointer
+CXXFLAGS :=	-g -MP -MMD -std=c++2b -Wall -Wextra -Werror #-O3 # -fsanitize=address -fno-omit-frame-pointer
 
 LIB_DIR :=	lib/
 LIBMBL_PATH := $(LIB_DIR)mbl/
@@ -44,6 +44,7 @@ SRCS :=	src/main.cpp									\
 		src/game/world/render/ChunkRender.cpp			\
 		src/platform/Audio.cpp							\
 		src/platform/AudioEffects.cpp					\
+		src/platform/Spline.cpp							\
 
 OBJS :=	$(SRCS:%.cpp=$(OBJ_DIR)%.o)
 DEPS :=	$(SRCS:%.cpp=$(OBJ_DIR)%.d)

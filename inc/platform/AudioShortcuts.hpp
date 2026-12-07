@@ -24,7 +24,7 @@ inline static std::unordered_map<std::string, std::string> shortcuts = {
  *
  * @param name, the (arbitrary) name of the sound/music/disc you want to get. Look at platform/AudioShortcuts.hpp to see what name is associated with what shortcut.
  * @returns a pair containing name, pathToFile.
- * @throw throw it the sound/music/disc doesn't exists.
+ * @throw if the sound/music/disc doesn't exists.
  */
 inline std::pair<std::string, std::string> getPathShortcut(const std::string& name) {
 	if (shortcuts.find(name) == shortcuts.end())
