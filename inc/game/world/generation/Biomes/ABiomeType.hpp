@@ -165,4 +165,15 @@ public:
 		{ (void)temperature; (void)humidity; return false; }
 };
 
+class River final : public ABiomeType {
+public:
+	River() : ABiomeType("River")  {};
+	~River() = default;
+
+	vec3d	getTermColor() override { return vec3d{17, 230, 245}; }
+
+	bool	isValid(const double& temperature, const double& humidity)	override
+	{ (void)temperature; (void)humidity; return false; }
+};
+
 #endif //MINECRAFT_ABIOMETYPE_HPP

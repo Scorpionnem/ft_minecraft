@@ -14,8 +14,7 @@
 
 std::unordered_map<vec2i32, std::shared_ptr<ABiomeType>>	Noise::Worley2D::_biomeMap;
 
-
-std::array<std::shared_ptr<ABiomeType>, 9> biomeList = {
+std::array<std::shared_ptr<ABiomeType>, 10> biomeList = {
 	std::make_shared<Plains>(),
 	std::make_shared<Forest>(),
 	std::make_shared<Jungle>(),
@@ -25,6 +24,7 @@ std::array<std::shared_ptr<ABiomeType>, 9> biomeList = {
 	std::make_shared<Ocean>(),
 	std::make_shared<DeepOcean>(),
 	std::make_shared<Taiga>(),
+	std::make_shared<River>(),
 	// std::make_shared<SandBeach>(),
 	// std::make_shared<RedSandBeach>(),
 	// std::make_shared<GravelBeach>(),
@@ -36,7 +36,9 @@ std::array<std::shared_ptr<ABiomeType>, 9> biomeList = {
 // [(Forest, 0.5), (Desert, 0.2), ...] _k times (or less, or up to +3 with beaches and oceans (rare in big res))
 std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sampleBiomes(const vec2d& pos) {
 	std::unordered_map<std::shared_ptr<ABiomeType>, double> biomesMap; // to avoid duplicates
-	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> possibleBiomesList; // to then sort them by distance
+	std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> possibleBiomesList; // same but as a list to then sort them by distance
+	std::vector<CellInfo> neighborsCells;
+	neighborsCells.reserve(_neighborOffsets.size());
 
 	const vec2d newPos = _warp(pos / _zoom);
 	const vec2i32 cellPos = floor(newPos);
@@ -46,6 +48,8 @@ std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sam
 		const vec2d		cPos		= _cellPoint(vec2i32(neighborPos));
 		const double	dist		= vec2d::dot(newPos - cPos, newPos - cPos);
 		const auto		closeBiome	= _getBiomeType(neighborPos);
+
+		neighborsCells.push_back({neighborPos, cPos, closeBiome});
 		if (closeBiome && (biomesMap.find(closeBiome) == biomesMap.end() || biomesMap[closeBiome] > dist))
 			biomesMap[closeBiome] = dist;
 	}
@@ -55,17 +59,18 @@ std::vector<std::pair<std::shared_ptr<ABiomeType>, double>> Noise::Worley2D::sam
 	_transformToPercentage(possibleBiomesList);
 
 	const Borders borders = _bordersAux(biomesMap);
-	const double depth = _oceanDepth(borders);
-	_handleOceans(depth, possibleBiomesList); // split the ocean's share between Ocean and DeepOcean
-	_applyBeaches(possibleBiomesList, _beachFactor(borders), borders.nearestOther);	// split the coast's share between Ocean, Land and Beach
+	_handleDeepOceans(_depthFactor(borders), possibleBiomesList); // split the ocean's share between Ocean and DeepOcean
+	_handleBeaches(possibleBiomesList, _beachFactor(borders), borders.nearestOther);	// split the coast's share between Ocean, Land and Beach
+	_handleRivers(_riverFactor(newPos, neighborsCells), possibleBiomesList);	// Places the rivers on the terrain
+
 	return possibleBiomesList;
 }
 
-void	Noise::Worley2D::printTerm(const vec2d& size, const std::string& type) {
+void	Noise::Worley2D::printTerm(const vec2d& size, const vec2d& offset, const std::string& type) {
 	_seed = 45;
-	_zoom = 2.25; // the bigger the more zoomed in
-	_sharpness = 3.; // The lower the blurriest
-	_k = 9;
+	_zoom = 2.75; // the bigger the more zoomed in
+	_sharpness = 5.; // The lower the blurriest
+	_k = 3;
 	_warpStrength = .9;
 	_warpFreq = .8;
 	_warpOctaves = 4;
@@ -87,8 +92,8 @@ void	Noise::Worley2D::printTerm(const vec2d& size, const std::string& type) {
 		return (total);
 	};
 
-	for (double y = 0; y < size.y(); y += 0.0625) { // 2/32
-		for (double x = 0; x < size.x(); x += 0.03125) { // 1/32
+	for (double y = offset.y(); y < offset.y() + size.y(); y += 0.0625) { // 2/32
+		for (double x = offset.x(); x < offset.x() + size.x(); x += 0.03125) { // 1/32
 			vec3i color = getColor({x, y});
 			str += RGB_BG + RGB_CODE_VEC(color);
 			color = getColor({x, y + 0.03125});
@@ -176,8 +181,6 @@ std::shared_ptr<ABiomeType> Noise::Worley2D::_getBiomeType(const vec2i32& pos) {
 		if (biome->isValid(temp, hum))
 			possibleBiomes.push_back(biome);
 
-	// const u64 randomValue = Noise::rand1dTo1d(pos.y() * pos.x(), _seed / 25.95301) * 1000;
-	// _biomeMap[pos] = biomeList[randomValue % biomeList.size()];
 	u32 randomValue	= Noise::rand1dTo1d(_seed, hum * temp) * possibleBiomes.size();
 	_biomeMap[pos]	= possibleBiomes[randomValue];
 	return _biomeMap[pos];
@@ -211,18 +214,6 @@ void Noise::Worley2D::_transformToPercentage(std::vector<std::pair<std::shared_p
 		percentage += erasedPercentages;
 }
 
-void Noise::Worley2D::_handleOceans(const double& depth, std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& possibleBiomesList) const {
-	if (depth <= 0.) return;
-	auto it = std::find_if(possibleBiomesList.begin(), possibleBiomesList.end(),
-		[](const auto& p) { return p.first->isWater(); });
-	if (it != possibleBiomesList.end()) {
-		const double deepShare = it->second * depth;
-		it->second -= deepShare;
-		if (deepShare > 0.)
-			possibleBiomesList.push_back({biomeList[7], deepShare});
-	}
-}
-
 static double smoothstep(double e0, double e1, double x) {
 	const double t = std::clamp((x - e0) / (e1 - e0), 0., 1.);
 	return t * t * (3. - 2. * t);
@@ -232,18 +223,18 @@ static double smoothstep(double e0, double e1, double x) {
 Borders Noise::Worley2D::_bordersAux(const std::unordered_map<std::shared_ptr<ABiomeType>, double>& biomesMap) const {
 	Borders res;
 	for (const auto& [b, dist] : biomesMap) {
-		const double r = std::sqrt(dist);
-		if (b->isWater()) res.rOcean = r;
-		else if (r < res.rOther) { res.rOther = r; res.nearestOther = b; }
+		const double root = std::sqrt(dist);
+		if (b->isWater()) res.rOcean = root;
+		else if (root < res.rOther) { res.rOther = root; res.nearestOther = b; }
 	}
 	return res;
 }
 
 // Pass the result of _bordersAux to this function
-double Noise::Worley2D::_oceanDepth(const Borders& borders) const {
+double Noise::Worley2D::_depthFactor(const Borders& borders) const {
 	if (borders.rOcean < 0.) return 0.;                          // no ocean nearby
 	if (std::isinf(borders.rOther)) return 1.;                   // nothing but ocean around
-	return smoothstep(_deepStart, _deepEnd, (borders.rOther - borders.rOcean) * 0.5);
+	return smoothstep(_deepStart, _deepEnd, (borders.rOther - borders.rOcean) * 0.8);
 }
 
 // 1 = exactly on an ocean/land border, 0 = far from any
@@ -256,7 +247,50 @@ double Noise::Worley2D::_beachFactor(const Borders& borders) const {
 		: 1. - smoothstep(0., _beachWaterWidth, -s);
 }
 
-void Noise::Worley2D::_applyBeaches(std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& biomes,
+double Noise::Worley2D::_riverFactor(const vec2d& pos, const std::vector<CellInfo>& neighborsCells) const {
+	const double reach = std::clamp(_riverSeaReach, 0., 0.5);
+	double best = 0.;
+
+	for (const CellInfo& oceanCells : neighborsCells) {
+		if (!oceanCells.biome || !oceanCells.biome->isWater()) continue;
+		for (const CellInfo& landCells : neighborsCells) {
+			if (!landCells.biome || landCells.biome->isWater()) continue;
+			if (std::abs(landCells.pos.x() - oceanCells.pos.x()) > 1 || std::abs(landCells.pos.y() - oceanCells.pos.y()) > 1) continue;
+
+			// segment goes from the land point (t=0), through the coast (t=0.5), into the sea (t=0.5+reach)
+			const vec2d a = landCells.point;
+			const vec2d ab = oceanCells.point - landCells.point;
+			const double len2 = vec2d::dot(ab, ab);
+			if (len2 < 1e-12) continue;
+
+			const double tEnd = 0.5 + reach;
+			const double t = std::clamp(vec2d::dot(pos - a, ab) / len2, 0., tEnd);
+			const vec2d closest = a + ab * t;
+			const double dist = std::sqrt(vec2d::dot(pos - closest, pos - closest));
+
+			// full strength on land, fading out progressively once past the coast
+			const double along = (reach > 1e-9) ? 1. - smoothstep(0.5, tEnd, t) : 1.;
+			const double core = 1. - smoothstep(_riverWidth * _riverFade, _riverWidth, dist);
+
+			best = std::max(best, core * along);
+		}
+	}
+	return best;
+}
+
+void Noise::Worley2D::_handleDeepOceans(const double& depth, std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& possibleBiomesList) const {
+	if (depth <= 0.) return;
+	auto it = std::find_if(possibleBiomesList.begin(), possibleBiomesList.end(),
+		[](const auto& p) { return p.first->isWater(); }); // get the ocean in the possible biomes
+	if (it == possibleBiomesList.end()) return;
+
+	const double deepShare = it->second * depth;
+	it->second -= deepShare;
+	if (deepShare > 0.)
+		possibleBiomesList.push_back({biomeList[7], deepShare});
+}
+
+void Noise::Worley2D::_handleBeaches(std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& biomes,
 									double beach, const std::shared_ptr<ABiomeType>& nearestLand) const {
 	if (beach <= 0.) return;
 
@@ -284,4 +318,13 @@ void Noise::Worley2D::_applyBeaches(std::vector<std::pair<std::shared_ptr<ABiome
 	for (size_t k = 1; k < _beaches.size(); ++k)
 		if (share[k] > 0.)
 			biomes.push_back({_beaches[k], effective * share[k] / beachable});
+}
+
+void Noise::Worley2D::_handleRivers(const double &river,
+		std::vector<std::pair<std::shared_ptr<ABiomeType>, double>>& possibleBiomesList) const {
+	if (river <= 0.) return;
+
+	for (auto& [b, percentage] : possibleBiomesList)
+		percentage *= (1. - river);
+	possibleBiomesList.push_back({biomeList[9], river});
 }
