@@ -40,6 +40,7 @@ SRCS :=	src/main.cpp									\
 		src/game/world/Block.cpp						\
 		src/game/world/generation/NoiseGenerator.cpp	\
 		src/game/world/generation/noise/Worley2D.cpp	\
+		src/game/world/generation/BiomeAssignation.cpp	\
 		src/game/world/render/mesh/ChunkMesher.cpp		\
 		src/game/world/render/ChunkRender.cpp			\
 		src/platform/Audio.cpp							\

@@ -5,8 +5,10 @@
 
 
 #include "game/world/generation/noise/Noise.hpp" // TODO : remove
+#include "game/world/generation/BiomeAssignation.hpp" // TODO : remove
 #include "platform/Spline.hpp" // TODO : remove
 #include <random> // TODO : remove
+
 
 
 int	main(int ac, char **av)
@@ -45,20 +47,12 @@ int	main(int ac, char **av)
 		// }
 
 
-		Noise::Worley2D noise;
-
-		// for (double offset = 0.; offset < 100; offset += 0.8) {
-		// 	noise.printTerm({4.75, 3.3}, {offset});
-		// 	// sleep(1);
-		// }
-
-		// noise.printTerm({19.35, 12.15});
-		noise.printTerm({8.35, 5.15}, {5});
-		// noise.printTerm({9.35, 5.15}, "temperature");
-		// noise.printTerm({9.35, 5.15}, "humidity");
-		// noise.printTerm({7.35, 4.3});
+		/*===================== BIOMES PRINT =====================*/
+		BiomeAssignation biomes(42);
+		biomes.printTerm({8.35, 5.15}, {0});
 
 
+		/*===================== RUN CLIENT =====================*/
 		// if (ac == 1 || (ac >= 2 && std::string(av[1]) == "client"))
 		// {
 		// 	Client	client;
